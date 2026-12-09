@@ -33,6 +33,15 @@ class Params:
     minutes_prior_games: float = 0.0    # pseudo-games of the preseason minutes
     opponent_prior_games: float = 8.0   # pseudo-games of an average defense
     use_opponent: bool = False
+    use_availability: bool = True       # weight each game by the chance the player plays it
+
+
+# Share of their team's games that players went on to play, by what happened in the team's most
+# recent games: 350 most-owned players with 8+ games, 2026-27 scoring periods 22-50 (~3,900 team games).
+PLAY_RATE_PLAYED_LAST = 0.93    # played the team's last game
+PLAY_RATE_MISSED_LAST = 0.54    # missed the last game, played the one before
+PLAY_RATE_MISSED_TWO = 0.27     # missed the last two or more
+DAY_TO_DAY_CAP = 0.6            # listed day-to-day: never treated as more likely than this to play
 
 
 def fetch_players(season, period, ids=(), limit=700, timeout=60):
@@ -153,6 +162,33 @@ def predict(rows, prior, before_period, params, opponent_factor=1.0, minutes_ove
     factor = opponent_factor if params.use_opponent else 1.0
     return {"points": rate * minutes * factor, "minutes": minutes, "perMinute": rate,
             "opponentFactor": factor, "gamesUsed": len(past)}
+
+
+def team_game_periods(schedule):
+    """{proTeamId: sorted scoring periods with a game} from ESPN proTeam schedules."""
+    return {t["id"]: sorted(int(d) for d, g in (t.get("proGamesByScoringPeriod") or {}).items() if g)
+            for t in schedule}
+
+
+def play_probability(rows, team_periods, before_period, status=None, through=None):
+    """Chance a player plays a game on or after `before_period`.
+
+    rows: that player's played games; team_periods: their current team's game periods.
+    Uses whether they played the team's most recent games before `before_period`, so a
+    player who just sat is not counted as a sure start. OUT players are excluded elsewhere.
+    through: last scoring period with results; later team games have not been played yet.
+    """
+    cutoff = before_period if through is None else min(before_period, through + 1)
+    played = {r["period"] for r in rows if r["period"] < cutoff}
+    first = min(played) if played else None
+    recent = [d for d in team_periods if d < cutoff and first is not None and d >= first][-2:]
+    if not recent or recent[-1] in played:
+        rate = PLAY_RATE_PLAYED_LAST
+    elif len(recent) == 2 and recent[0] in played:
+        rate = PLAY_RATE_MISSED_LAST
+    else:
+        rate = PLAY_RATE_MISSED_TWO
+    return min(rate, DAY_TO_DAY_CAP) if status == "DAY_TO_DAY" else rate
 
 
 def evaluate(players, schedule, season, rules, periods, params):

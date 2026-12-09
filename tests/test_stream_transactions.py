@@ -1,4 +1,5 @@
 import unittest
+from fantasy_basketball_manager.pergame import PLAY_RATE_PLAYED_LAST
 from fantasy_basketball_manager.stream import plan
 from fantasy_basketball_manager.transactions import parse, summarize
 
@@ -35,7 +36,7 @@ class StreamTests(unittest.TestCase):
         r = self.run_plan(fas)["recommendations"]
         self.assertEqual(r[0]["add"]["id"], 11)       # fills an empty day-11 slot
         self.assertEqual(r[0]["drop"]["id"], 3)       # cheapest drop
-        self.assertAlmostEqual(r[0]["lineupPointsAdded"], 20, places=0)
+        self.assertAlmostEqual(r[0]["lineupPointsAdded"], 20 * PLAY_RATE_PLAYED_LAST, places=0)
 
     def test_keep_and_reserve(self):
         out = self.run_plan([player(11, 20, 3)], remaining=2, keep=(3,))
@@ -48,14 +49,14 @@ class StreamTests(unittest.TestCase):
 
     def test_long_term_downgrade_guard(self):
         # One starting slot: player 2 (30 ppg) is benched on day 10, so dropping him for a
-        # 20-ppg day-11 streamer gains 20 this week -- but loses long-term value.
+        # 20-ppg day-11 streamer gains ~20 this week (x chance to play) -- but loses long-term value.
         roster, add = [player(1, 40, 1), player(2, 30, 1)], player(11, 20, 3)
         args = (roster, [add], [10, 11], self.pro, [0], 2027, RULES, roster + [add], self.sched, 2)
         guarded = plan(*args)
         self.assertEqual(guarded["recommendations"], [])
         self.assertGreater(guarded["skippedLongTermDowngrades"], 0)
         allowed = plan(*args, allow_downgrade=True)["recommendations"]
-        self.assertEqual([(r["drop"]["id"], round(r["lineupPointsAdded"])) for r in allowed], [(2, 20)])
+        self.assertEqual([(r["drop"]["id"], round(r["lineupPointsAdded"])) for r in allowed], [(2, round(20 * PLAY_RATE_PLAYED_LAST))])
 
 
 class TransactionTests(unittest.TestCase):
