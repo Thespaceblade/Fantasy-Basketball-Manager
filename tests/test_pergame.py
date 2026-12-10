@@ -1,5 +1,7 @@
 import unittest
-from fantasy_basketball_manager.pergame import Params, game_logs, opponent_factors, predict, evaluate
+from fantasy_basketball_manager.pergame import (Params, game_logs, opponent_factors, predict, evaluate,
+                                               play_probability, PLAY_RATE_PLAYED_LAST, PLAY_RATE_MISSED_LAST,
+                                               PLAY_RATE_MISSED_TWO, DAY_TO_DAY_CAP)
 
 RULES = [{"statId": 0, "points": 1}]
 
@@ -59,6 +61,24 @@ class PerGameTests(unittest.TestCase):
         self.assertEqual(r["perGame"]["games"], r["espnPreseason"]["games"])
         self.assertEqual(r["seasonAverage"]["meanAbsoluteError"], 0)
         self.assertEqual(r["espnPreseason"]["meanAbsoluteError"], 20)
+
+    def test_play_probability_follows_recent_absences(self):
+        team = [1, 3, 5, 7]
+        rows = lambda *ps: [{"period": d} for d in ps]
+        self.assertEqual(play_probability(rows(1, 3, 5, 7), team, 9), PLAY_RATE_PLAYED_LAST)
+        self.assertEqual(play_probability(rows(1, 3, 5), team, 9), PLAY_RATE_MISSED_LAST)
+        self.assertEqual(play_probability(rows(1, 3), team, 9), PLAY_RATE_MISSED_TWO)
+
+    def test_play_probability_ignores_unplayed_and_pre_debut_games(self):
+        team = [1, 3, 5, 7, 9]
+        # Results only through period 5: games 7 and 9 have not happened, so they are not absences.
+        self.assertEqual(play_probability([{"period": 5}], team, 9, through=5), PLAY_RATE_PLAYED_LAST)
+        # Debuted in period 5: the team's earlier games are not absences either.
+        self.assertEqual(play_probability([{"period": 5}], team, 7), PLAY_RATE_PLAYED_LAST)
+
+    def test_day_to_day_is_capped(self):
+        self.assertEqual(play_probability([{"period": 1}], [1], 3, "DAY_TO_DAY"), DAY_TO_DAY_CAP)
+        self.assertEqual(play_probability([], [1, 3], 5, "DAY_TO_DAY"), DAY_TO_DAY_CAP)
 
 
 if __name__ == "__main__":

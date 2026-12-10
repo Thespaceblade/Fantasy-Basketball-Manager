@@ -31,9 +31,12 @@ def espn_estimator(season, rules):
 
 def pergame_estimator(players, schedule, season, rules, period, params=None):
     """Per-game model: recent game logs shrunk toward ESPN's preseason rate (see pergame.py)."""
-    from .pergame import Params, game_logs, game_index, opponent_factors, preseason, predict
+    from .pergame import (Params, game_logs, game_index, opponent_factors, play_probability, preseason,
+                          predict, team_game_periods)
     params = params or Params()
     logs, games = game_logs(players, season, rules), game_index(schedule)
+    team_periods = team_game_periods(schedule)
+    through = max((r["period"] for rows in logs.values() for r in rows), default=None)
     priors = {p["id"]: preseason(p, season, rules) for p in players}
     factors = opponent_factors(logs, games, period, params) if params.use_opponent else {}
 
@@ -45,7 +48,14 @@ def pergame_estimator(players, schedule, season, rules, period, params=None):
         if result is None:
             raise ValueError("No game log or forecast for " + player["fullName"])
         source = "per-game model" + (" × supplied minutes" if override is not None else "")
-        return result["points"], source
+        points = result["points"]
+        if params.use_availability and override is None:
+            # A supplied minutes forecast already says whether they play.
+            chance = play_probability(logs.get(pid, []), team_periods.get(player["proTeamId"], []), period,
+                                      player.get("injuryStatus"), through)
+            points *= chance
+            source += f" × {chance:.0%} chance to play"
+        return points, source
     return estimate
 
 
@@ -119,10 +129,10 @@ def project(snapshot, schedule, calendar, team_id, season, minutes=None, exclude
             "matchupId": matchup_id, "currentPeriod": current, "teams": results,
             "model": "pergame" if player_pool is not None else "espn",
             "method": ("Per-game model: recency-weighted game logs shrunk toward ESPN's preseason per-minute rate, "
-                       "scored with league rules" if player_pool is not None else
+                       "scored with league rules and weighted by each player's chance to play" if player_pool is not None else
                        "Forward ESPN season stat forecasts scored with league rules")
                       + "; maximum-weight eligible-slot assignment. Completed days use actual points.",
             "limitations": ["No calibrated win probability. Single games are noisy: the per-game model's backtest error is about 10 fantasy points per player-game.",
                 "Current day is a full-game forecast, not a live remaining-game model.",
-                "OUT players and IR are excluded on every future date; DTD players are included unless explicitly excluded.",
+                "OUT players and IR are excluded on every future date; DTD and other active players are weighted by their chance to play (from whether they played their team's last two games; DTD capped at 60%).",
                 "Assumes no further roster changes by either team; future minutes use season projections unless a date-matched override is supplied."]}

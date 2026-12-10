@@ -1,5 +1,6 @@
 import unittest
-from fantasy_basketball_manager.forecast import projected_rate, optimize
+from fantasy_basketball_manager.forecast import projected_rate, optimize, pergame_estimator
+from fantasy_basketball_manager.pergame import Params, PLAY_RATE_PLAYED_LAST, PLAY_RATE_MISSED_LAST
 
 
 def player(pid, points, slots):
@@ -34,6 +35,23 @@ class ForecastTests(unittest.TestCase):
         later = optimize(*args, minutes={"date": "2026-11-14", "players": {"1": 30}})
         self.assertEqual(same["points"], 45)
         self.assertEqual(later["points"], 30)
+
+    def test_pergame_estimate_is_weighted_by_chance_to_play(self):
+        def log(period):
+            return {"statSourceId": 0, "statSplitTypeId": 5, "seasonId": 2027, "scoringPeriodId": period,
+                    "externalId": str(100 + period), "proTeamId": 1, "stats": {"0": 20, "40": 20}}
+        schedule = [{"id": 1, "proGamesByScoringPeriod": {str(d): [{"id": 100 + d, "homeProTeamId": 1,
+                                                                    "awayProTeamId": 2}] for d in (1, 2, 3)}}]
+        rules = [{"statId": 0, "points": 1}]
+        healthy, sat = player(1, 20, [0]), player(2, 20, [0])
+        healthy["stats"] += [log(1), log(2)]
+        sat["stats"] += [log(1)]
+        est = pergame_estimator([healthy, sat], schedule, 2027, rules, 3)
+        self.assertAlmostEqual(est(healthy, {}, None)[0], 20 * PLAY_RATE_PLAYED_LAST)
+        self.assertAlmostEqual(est(sat, {}, None)[0], 20 * PLAY_RATE_MISSED_LAST)
+        self.assertAlmostEqual(est(sat, {}, 20)[0], 20)  # supplied minutes already decide who plays
+        off = pergame_estimator([sat], schedule, 2027, rules, 3, Params(use_availability=False))
+        self.assertAlmostEqual(off(sat, {}, None)[0], 20)
 
 
 if __name__ == "__main__":

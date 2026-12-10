@@ -236,6 +236,34 @@ What this means:
 - An opponent-strength adjustment (fantasy points allowed per minute) was tested and did
   not improve accuracy, so it is off by default (`Params.use_opponent`).
 
+**Chance to play (added 2026-12-09).** The numbers above score only games a player
+actually played. Weekly projections also have to guess *whether* each player plays, and
+counting every non-OUT player as a sure start made weekly totals run **9–14% high**
+(350 most-owned players, every week through Dec 6). Each projected game is now multiplied
+by a chance to play, based on the player's team's most recent completed games:
+
+| Recent games | Share of next team games played |
+| --- | --- |
+| Played the last one | 93% |
+| Missed the last one, played the one before | 54% |
+| Missed the last two or more | 27% |
+
+Players listed day-to-day are capped at 60%. Rates were measured on scoring periods
+22–50. With them, weekly totals land within about ±3% of actual, including in weeks 2–3,
+which were not used to set the rates:
+
+| Scoring periods | Actual ÷ old projection | Actual ÷ new projection |
+| --- | --- | --- |
+| 7–13 | 0.87 | 0.97 |
+| 14–20 | 0.86 | 0.98 |
+| 22–27 | 0.91 | 1.03 |
+| 28–34 | 0.86 | 1.00 |
+| 35–41 | 0.86 | 0.98 |
+| 42–48 | 0.88 | 1.01 |
+
+A day-specific minutes file overrides this for that date (it already says who plays).
+Turn it off with `Params(use_availability=False)`. Stream rankings use the same weighting.
+
 Rerun the backtest on your own league's scoring any time:
 
 ```bash
@@ -249,7 +277,8 @@ your league's rules and divided by projected games.
 
 For each date, the selected players come from a maximum-weight assignment into eligible
 starting slots. Completed days use actual points. IR and players marked OUT/SUSPENSION
-are excluded; DTD players are included unless explicitly excluded with `--exclude`.
+are excluded; everyone else is weighted by their chance to play (see above), and any
+player can be removed for a scenario with `--exclude`.
 Both teams are assumed to keep their current rosters. The model supports points leagues
 and refuses position-specific scoring overrides that it cannot score correctly.
 
