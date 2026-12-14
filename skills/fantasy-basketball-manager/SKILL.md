@@ -60,3 +60,37 @@ Anything owns login; never request passwords or display authentication material.
 If private reads work but writes report missing login cookies, check the site's
 `loginCookies` configuration for `espn_s2` and `SWID` before asking the user to sign in
 again. Do not modify other sites or publish captured sessions.
+
+## Weekly roadmap and daily refresh
+
+`fbm plan --output-dir DIR` is the one read-only report to start from each day. It gathers
+the live score, adds left, open roster spots, IR returns, both teams' per-day projections
+(weighted by chance to play), ESPN injury status and return dates, the latest availability
+news (flagged under 48 hours), last-5 hot/cold streaks with minutes, the opponent's recent
+adds, and a day-by-day pickup plan for every number of adds with a recommended count.
+
+Run it on the first morning of the matchup (the roadmap) and again every morning (the
+refresh). Each day:
+
+1. Run `fbm plan`. Compare with yesterday's report: margin, recommended adds, today's step.
+2. Check sources ESPN does not have yet: the official NBA injury report and beat reporters
+   for every player in today's step, every DTD player on either roster, and anyone whose
+   ESPN news is over 24 hours old with a game today. Prefer team announcements over ESPN.
+3. Re-plan if anything changed: a player ruled out, a return date moved, a streak, or a
+   streamer whose minutes collapsed. Never rely on a plan made before the latest news.
+4. Present today's step for approval: exact add/drop, why, points it adds, tip-off time,
+   and the margin and win chance with and without it. Name the DTD players the margin
+   depends on. Nothing is sent without the user's explicit yes for that specific move.
+5. After approval: preview, `--apply` once, read back the roster and counters, then make
+   sure every healthy player with a game today is starting (swap only into slots of players
+   with no game), and check tomorrow's lineup too.
+6. Log the day in the journal: score, margin, decision, and what changed.
+
+Before tip-off on game days, check again for late scratches among today's starters. If
+one is ruled out and a bench player or an add can replace him, ask for approval the same
+way. IR moves and activations are done by the user in the ESPN app.
+
+The planner never re-adds a player dropped that week, uses at most one add per day, only
+cuts players near streamer level (plus this week's streamers), and makes room for IR
+returns on their return date with a drop that does not use an add.
+
