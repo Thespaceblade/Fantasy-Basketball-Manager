@@ -64,6 +64,8 @@ def execute(argv=None):
     stream.add_argument("--keep", type=int, nargs="*", default=[], help="Player IDs never to suggest dropping")
     stream.add_argument("--allow-downgrade", action="store_true",
                         help="Allow dropping a player with a clearly higher season average than the add")
+    roadmap = sub.add_parser("plan", help="Weekly roadmap: projections, injuries, news, streaks and a day-by-day pickup plan (read-only)")
+    roadmap.add_argument("--output-dir", type=Path, help="Also write roadmap-<date>.json and .md here")
     stash = sub.add_parser("stash", help="When to pick up injured free agents (and hold or cut your own), using ESPN return estimates")
     stash.add_argument("--top", type=int, default=12)
     compare = sub.add_parser("compare", help="Compare two saved fbm project outputs by team ID and scoring period")
@@ -119,6 +121,15 @@ def execute(argv=None):
         players = {p["id"]: p["fullName"] for p in fetch_players(config["season"], snapshot["scoringPeriodId"], ids, limit=0)} if ids else {}
         rows = parse(topics, team_names, players, args.team)
         return {"days": args.days, "byTeam": summarize(rows), "transactions": rows}
+    if args.command == "plan":
+        from .roadmap import build, markdown
+        report = build(client, config)
+        if args.output_dir:
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            stem = args.output_dir / ("roadmap-" + report["generatedAt"][:10])
+            stem.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+            stem.with_suffix(".md").write_text(markdown(report))
+        return report
     if args.command == "stash":
         from .stash import MIN_SURPLUS, fetch_injury, plan as stash_plan, streamer_level, value_per_game
         snapshot = client.read("leagueSnapshot")

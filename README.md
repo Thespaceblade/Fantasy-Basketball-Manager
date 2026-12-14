@@ -109,6 +109,7 @@ Additional commands:
 | `fbm ops` | List calls, descriptions, write flags and extra arguments. |
 | `fbm status` | Read current period, league status, lineup and acquisition usage/limits. |
 | `fbm project [--model pergame\|espn] [--exclude ID ...] [--minutes FILE] [--output FILE]` | Produce both teams' daily forecasts and selected starting players. The per-game model is the default. |
+| `fbm plan [--output-dir DIR]` | Weekly roadmap: score, adds, IR returns, per-day projections, injuries and return dates, availability news, hot/cold streaks, opponent activity, and a day-by-day pickup plan for every number of adds with a recommended count. Read-only. |
 | `fbm backtest --from-period N --to-period M` | Score the per-game model, ESPN's preseason forecast and the season average against completed games. |
 | `fbm transactions [--days 30] [--team ID]` | League adds and drops by team, newest first, with player names. |
 | `fbm stream [--from-period N] [--keep ID ...] [--allow-downgrade] [--minutes FILE] [--top 10]` | Rank free-agent add/drop pairs by lineup points added for the rest of the matchup. Read-only. |
