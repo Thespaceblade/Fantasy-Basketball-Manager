@@ -204,7 +204,7 @@ fbm project --exclude 111 222
 Each game is projected as **minutes × fantasy points per minute**, in your league's scoring:
 
 - **Points per minute** come from the player's 2026-27 game log, weighted toward recent
-  games (each older game counts 0.8× the next), and shrunk toward ESPN's preseason
+  games (each older game counts 0.9× the next), and shrunk toward ESPN's preseason
   per-minute rate as if the preseason rate were 150 extra minutes of play.
 - **Minutes** come from the same recency-weighted game log, or from a date-specific
   minutes file you supply (see below).
