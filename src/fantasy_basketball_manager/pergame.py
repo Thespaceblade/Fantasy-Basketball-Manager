@@ -28,7 +28,10 @@ PUBLIC_PLAYERS = ("https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seaso
 
 @dataclass(frozen=True)
 class Params:
-    decay: float = 0.8                  # weight multiplier per game further in the past
+    # Weight multiplier per game further in the past. 0.9 since 2026-12-15: on Nov 13-Dec 14 games
+    # it cut the over-projection of players on hot streaks from +1.4 to -0.2 pts/game and
+    # lowered mean absolute error from 10.41 to 10.34 (0.8 had been tuned on Oct-early Nov).
+    decay: float = 0.9
     rate_prior_minutes: float = 150.0   # pseudo-minutes of the preseason per-minute rate
     minutes_prior_games: float = 0.0    # pseudo-games of the preseason minutes
     opponent_prior_games: float = 8.0   # pseudo-games of an average defense
