@@ -1,5 +1,5 @@
 import unittest
-from fantasy_basketball_manager.roadmap import (about_availability, markdown, plan_moves, recommended_adds,
+from fantasy_basketball_manager.roadmap import (about_availability, alternatives, is_droppable, simulate, markdown, plan_moves, recommended_adds,
                                                 streak, win_probability)
 
 # Toy league: roster limit 4. Core players 1 and 2; droppable 3; player 9 is on IR and back on day 3.
@@ -47,6 +47,14 @@ class PlanTests(unittest.TestCase):
                 self.assertNotIn(m["add"], earlier)
             self.assertEqual(len(dropped), len(set(dropped)))
 
+    def test_simulate_matches_planner_and_alternatives_rank_others(self):
+        plan = run(1)[1]
+        self.assertAlmostEqual(simulate([1, 2, 3, 4], {1, 2}, {3}, {9: 3}, day_value, plan["moves"]), plan["points"])
+        alts = alternatives([1, 2, 3, 4], {1, 2}, {3}, {9: 3}, day_value, plan["moves"], lambda d: [5, 6])
+        (i, rows), = alts.items()
+        self.assertEqual([c for _, c in rows], [6])
+        self.assertLess(rows[0][0], 0)                       # the planner's pick is better
+
     def test_core_players_are_never_dropped(self):
         for plan in run().values():
             self.assertFalse({m.get("drop") for m in plan["moves"]} & {1, 2})
@@ -67,6 +75,24 @@ class RuleTests(unittest.TestCase):
 
     def test_recommended_adds_goes_all_in_when_behind(self):
         self.assertEqual(recommended_adds({0: -120, 1: -80, 2: -40, 3: -10}, 3), 3)
+
+    def test_recent_form_protects_from_drops(self):
+        self.assertTrue(is_droppable(24.0, 25.0, 25.6))
+        self.assertTrue(is_droppable(26.5, 30.8, 25.6))        # can go, but only for someone as good
+        self.assertFalse(is_droppable(30.0, 31.4, 25.6))       # well above streamers: core
+        self.assertTrue(is_droppable(None, None, 23.0))
+
+    def test_no_second_add_on_a_day_already_used(self):
+        out = plan_moves([1, 2, 3, 4], {1, 2}, {3}, {9: 3}, lambda d: [5, 6], day_value, 3, roster_limit=4,
+                         no_add_days=frozenset({1}))
+        for plan in out.values():
+            self.assertFalse(any(m.get("add") and m["period"] == 1 for m in plan["moves"]))
+
+    def test_swap_guard_blocks_downgrades(self):
+        out = plan_moves([1, 2, 3, 4], {1, 2}, {3}, {9: 3}, lambda d: [5, 6], day_value, 3, roster_limit=4,
+                         allowed=lambda add, drop: drop != 3)    # player 3 may not be swapped out
+        for plan in out.values():
+            self.assertFalse(any(m.get("add") and m.get("drop") == 3 for m in plan["moves"]))
 
     def test_streak(self):
         rows = [{"points": 20, "minutes": 25}] * 10 + [{"points": 30, "minutes": 32}] * 5

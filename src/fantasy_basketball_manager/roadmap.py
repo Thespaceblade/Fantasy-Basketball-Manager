@@ -19,8 +19,11 @@ Rules the planner follows (from the user's playbook):
 * a player dropped this week is not re-added (he goes through waivers);
 * players on IR who are due back this week rejoin on their return date and need a roster
   spot, which costs a drop but not an add;
-* only "droppable" players are ever cut: those whose season average is within
-  DROPPABLE_MARGIN of a typical streamer, plus streamers added this week;
+* only "droppable" players are ever cut: those whose better of season and last-15-day
+  average is within DROPPABLE_MARGIN of a typical streamer, plus streamers added this week;
+* and a droppable player in good form is only swapped for someone at least about as good
+  (no long-term downgrade: the add's better average must be within DOWNGRADE_MARGIN of
+  the drop's), so a one-week stream never costs a player who is playing well;
 * how many adds to use depends on the projected margin (see `recommended_adds`).
 """
 from datetime import date, datetime, timedelta
@@ -34,7 +37,9 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo("America/New_York")
 ROSTER_LIMIT = 13            # active players; IR does not count
 GAME_SD = 11.0               # fantasy points of spread per projected player-game
-DROPPABLE_MARGIN = 3.0       # season average this close to a streamer makes a player droppable
+FREE_DROP_MARGIN = 3.0       # better of season/last-15 average this close to a streamer: cut for anyone
+DROPPABLE_MARGIN = 5.5       # this close: cut only for an add who is about as good (no downgrade)
+DOWNGRADE_MARGIN = 2.0       # "about as good": add's better average at most this much lower
 HOT, COLD = 1.20, 0.80       # last-5 average vs season average
 NEWS_URL = "https://site.api.espn.com/apis/fantasy/v2/games/fba/news/players?limit=6&playerId={pid}"
 AVAILABILITY_WORDS = ("out", "questionable", "doubtful", "probable", "injur", "ankle", "knee", "hamstring",
@@ -80,6 +85,12 @@ def recommended_adds(margins, remaining):
     return next(k for k in ks if margins[k] >= best - 5)
 
 
+def is_droppable(season_avg, recent_avg, streamer):
+    """May be cut at all: better of season and last-15 average within DROPPABLE_MARGIN of a streamer."""
+    best = max(season_avg or 0, recent_avg or 0)
+    return best <= streamer + DROPPABLE_MARGIN
+
+
 def streak(rows, n=5):
     """Last-n points/minutes vs season. rows: played games oldest first."""
     if len(rows) < n + 3:
@@ -96,12 +107,14 @@ def streak(rows, n=5):
 
 
 def plan_moves(days, core, flex0, returning, candidates, day_value, max_adds, roster_limit=ROSTER_LIMIT,
-               banned=frozenset()):
+               banned=frozenset(), allowed=None, no_add_days=frozenset()):
     """Best pickup plan for each number of adds, by beam search.
 
     days: matchup periods in order. core: ids always on the roster (never dropped).
     flex0: droppable ids now. returning: {id: first period back} for IR players due back.
     candidates(d): free-agent ids worth adding on day d. day_value(roster_ids, d): lineup points.
+    allowed(add, drop): optional guard; a swap it rejects is never planned.
+    no_add_days: periods where today's one add is already used.
     Returns {adds_used: {"points": total, "moves": [...]}} for 0..max_adds.
     A move is {"period", "add", "drop"} (drop None = open spot) and/or {"activate", "drop"}.
     """
@@ -117,13 +130,14 @@ def plan_moves(days, core, flex0, returning, candidates, day_value, max_adds, ro
         nxt = {}
         for (flex, used), (score, hist, gone) in beam.items():
             options = [(flex, None)]
-            if used < max_adds:
+            if used < max_adds and d not in no_add_days:
                 for p in candidates(d):
                     if p in flex or p in gone or p in core or p in returning:
                         continue
                     options.append((flex | {p}, (p, None)))   # trimmed below if no open spot
                     for y in flex:
-                        options.append(((flex - {y}) | {p}, (p, y)))
+                        if allowed is None or allowed(p, y):
+                            options.append(((flex - {y}) | {p}, (p, y)))
             for f, move in options:
                 excess = len(f) - cap(d)
                 if excess <= 0:
@@ -138,6 +152,8 @@ def plan_moves(days, core, flex0, returning, candidates, day_value, max_adds, ro
                     add_drop = move[1] if move else None
                     if move and add_drop is None and cut and len(f) - 1 >= cap(d - 1 if d > days[0] else d):
                         add_drop = cut.pop(0)          # no open spot: the add itself needs a drop
+                        if allowed is not None and not allowed(move[0], add_drop):
+                            continue
                     step = []
                     if move:
                         step.append({"period": d, "add": move[0], "drop": add_drop})
@@ -170,6 +186,41 @@ def plan_moves(days, core, flex0, returning, candidates, day_value, max_adds, ro
 
 
 # ---------- network gathering ----------
+
+def simulate(days, core, flex0, returning, day_value, moves):
+    """Total lineup points for a fixed list of moves (same format plan_moves returns)."""
+    flex, total = set(flex0), 0.0
+    for d in days:
+        for m in moves:
+            if m["period"] == d:
+                if m.get("drop") is not None:
+                    flex.discard(m["drop"])
+                if m.get("add"):
+                    flex.add(m["add"])
+        total += day_value(frozenset(core) | flex | {p for p, s in returning.items() if d >= s}, d)
+    return total
+
+
+def alternatives(days, core, flex0, returning, day_value, moves, candidates, top=3):
+    """For each add in the plan: the best other adds for the same day and drop, and how far behind."""
+    base = simulate(days, core, flex0, returning, day_value, moves)
+    used = {m["add"] for m in moves if m.get("add")}
+    out = {}
+    for i, m in enumerate(moves):
+        if not m.get("add"):
+            continue
+        rows = []
+        for c in candidates(m["period"]):
+            if c in used or c in core or c in flex0:
+                continue
+            # Swap the add, and have any later move that drops him drop the substitute instead.
+            trial = [dict(x, add=c) if j == i else
+                     dict(x, drop=c) if j > i and x.get("drop") == m["add"] else x
+                     for j, x in enumerate(moves)]
+            rows.append((round(simulate(days, core, flex0, returning, day_value, trial) - base, 1), c))
+        out[i] = sorted(rows, reverse=True)[:top]
+    return out
+
 
 def fetch_news(pid, timeout=15):
     try:
@@ -295,7 +346,7 @@ def build(client, config, now=None):
     mine_ir = [e["playerPoolEntry"]["player"] for e in entries[me] if e["lineupSlotId"] == 13]
     streamer = streamer_level(free_agents, season)
     droppable = {p["id"] for p in mine_active
-                 if (stat_avg(p, f"00{season}")[0] or 0) <= streamer + DROPPABLE_MARGIN}
+                 if is_droppable(stat_avg(p, f"00{season}")[0], stat_avg(p, f"02{season}")[0], streamer)}
     core = {p["id"] for p in mine_active} - droppable
     returning = {}
     for p in mine_ir:
@@ -304,8 +355,29 @@ def build(client, config, now=None):
             returning[p["id"]] = start
     opp_ids = [e["playerId"] for e in entries[opp_id] if e["lineupSlotId"] != 13]
     opp_days = {d: round(day_value(opp_ids, d), 1) for d in days}
+    full = {p["id"]: p for p in free_agents + mine_active}   # league reads carry last-15 averages
+
+    def form(pid):
+        p = full.get(pid)
+        return max(stat_avg(p, f"00{season}")[0] or 0, stat_avg(p, f"02{season}")[0] or 0) if p else 0.0
+
+    def no_downgrade(add, drop):
+        if form(drop) <= streamer + FREE_DROP_MARGIN or drop not in full:
+            return True
+        return form(add) >= form(drop) - DOWNGRADE_MARGIN
+
+    end = int(now.timestamp() * 1000)
+    try:
+        activity = parse(fetch_topics(client, end - 14 * 86_400_000, end), {}, {})
+        opp_adds = sum(1 for r in activity if r["teamId"] == opp_id and "add" in r["action"])
+        added_today = any(r["teamId"] == me and "add" in r["action"] and r["date"][:10] == now.date().isoformat()
+                          for r in activity)
+    except Exception:  # activity feed is a nice-to-have; assume today's add is still free
+        opp_adds, added_today = None, False
+
     plans = plan_moves(days, core, droppable, returning, lambda d: shortlist[d], day_value, remaining,
-                       ) if days else {0: {"points": 0.0, "moves": []}}
+                       allowed=no_downgrade,
+                       no_add_days=frozenset(days[:1]) if added_today else frozenset()) if days else {0: {"points": 0.0, "moves": []}}
 
     so_far_me, so_far_opp = mine_side.get("totalPoints", 0), opp_side.get("totalPoints", 0)
     opp_total = so_far_opp + sum(opp_days.values())
@@ -338,6 +410,16 @@ def build(client, config, now=None):
                        note="dropping to make room is a drop only; it does not use an add")
         return out
 
+    picked = plans[pick]["moves"]
+    alts = alternatives(days, core, droppable, returning, day_value, picked, lambda d: shortlist[d])
+    plan_rows = []
+    for i, m in enumerate(picked):
+        row = describe(m)
+        if i in alts:
+            row["alternatives"] = [{"add": name(c), "addId": c, "pointsVsPlan": delta} for delta, c in alts[i]]
+            row["closeCall"] = bool(alts[i]) and alts[i][0][0] > -5
+        plan_rows.append(row)
+
     def person(p, side):
         rows = logs.get(p["id"], [])
         inj = injuries.get(p["id"])
@@ -359,12 +441,6 @@ def build(client, config, now=None):
     planned_fas = {m["add"] for k in plans for m in plans[k]["moves"] if m.get("add")}
     people += [person(by_id[i], "free agent (in plan)") for i in planned_fas if i in by_id]
 
-    end = int(now.timestamp() * 1000)
-    try:
-        activity = parse(fetch_topics(client, end - 14 * 86_400_000, end), {}, {})
-        opp_adds = sum(1 for r in activity if r["teamId"] == opp_id and "add" in r["action"])
-    except Exception:  # activity feed is a nice-to-have
-        opp_adds = None
 
     my_days = {}
     for d in days:
@@ -378,12 +454,13 @@ def build(client, config, now=None):
                     "scoreSoFar": {"me": so_far_me, "opponent": so_far_opp},
                     "addsUsed": count.get("matchupUsed"), "addsRemaining": remaining,
                     "openRosterSpots": max(0, ROSTER_LIMIT - len(mine_active)),
+                    "addUsedToday": added_today,
                     "irReturningThisWeek": {name(p): s for p, s in returning.items()},
                     "opponentAddsLast14Days": opp_adds},
         "days": my_days,
         "scenarios": table,
         "recommendedAdds": pick,
-        "plan": [describe(m) for m in plans[pick]["moves"]],
+        "plan": plan_rows,
         "droppable": [name(i) for i in sorted(droppable)],
         "streamerLevel": round(streamer, 1),
         "players": people,
@@ -400,7 +477,7 @@ def markdown(report):
     m = report["matchup"]
     lines = [f"# Matchup {m['period']} vs {m['opponent']} — roadmap ({report['generatedAt']})", "",
              f"Score so far: **{m['scoreSoFar']['me']} – {m['scoreSoFar']['opponent']}**. "
-             f"Adds left: {m['addsRemaining']} (used {m['addsUsed']}). Open roster spots: {m['openRosterSpots']}. "
+             f"Adds left: {m['addsRemaining']} (used {m['addsUsed']}). Open roster spots: {m['openRosterSpots']}. Today's add used: {'yes' if m.get('addUsedToday') else 'no'}. "
              f"IR due back: {m['irReturningThisWeek'] or 'none'}. "
              f"Opponent adds, last 14 days: {m['opponentAddsLast14Days']}.", "",
              "## Scenarios", "", "| Adds | Me | Opponent | Margin | Win chance |", "|---|---|---|---|---|"]
@@ -413,6 +490,9 @@ def markdown(report):
             lines.append(f"- **{p['day']}**: add {p['add']} (tips {p.get('tipoff', '?')[11:16] if p.get('tipoff') else '?'})"
                          + (f", drop {p['drop']}" if p.get("drop") else " into the open spot")
                          + f" — `{p['command']}`")
+            if p.get("alternatives"):
+                alt = ", ".join(f"{a['add']} ({a['pointsVsPlan']:+})" for a in p["alternatives"])
+                lines.append(f"  - next best: {alt}" + ("  **← close call: decide on the day's news**" if p.get("closeCall") else ""))
         elif p["action"] != "no moves":
             lines.append(f"- **{p['day']}**: {', '.join(p.get('activate') or [])} back from IR (move him in the app); drop {p['drop']}")
         else:
