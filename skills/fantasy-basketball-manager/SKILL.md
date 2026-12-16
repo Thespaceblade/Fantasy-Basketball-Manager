@@ -90,7 +90,10 @@ Before tip-off on game days, check again for late scratches among today's starte
 one is ruled out and a bench player or an add can replace him, ask for approval the same
 way. IR moves and activations are done by the user in the ESPN app.
 
-The planner never re-adds a player dropped that week, uses at most one add per day, only
-cuts players near streamer level (plus this week's streamers), and makes room for IR
-returns on their return date with a drop that does not use an add.
+The planner never re-adds a player dropped that week, uses at most one add per day (and
+none today if today's add is already used), only cuts players near streamer level by the
+better of season and last-15 averages, swaps an in-form player only for someone about as
+good, and makes room for IR returns on their return date with a drop that does not use an
+add. Each plan step lists its runner-up adds; a runner-up within 5 points is a close call
+to settle with that day's news, not with the projection.
 
