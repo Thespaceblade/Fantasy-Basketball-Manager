@@ -36,7 +36,11 @@ from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 ROSTER_LIMIT = 13            # active players; IR does not count
-GAME_SD = 11.0               # fantasy points of spread per projected player-game
+# Spread per projected player-game, calibrated on real team-weeks (Dec 2026: 60 Thu-Sun windows of
+# this league's rosters, weeks 3-8). Single-game noise is ~11, but games are not independent
+# (injuries, minutes swings, blowouts), so a team's 4-day total missed by ~72 (sd), not the ~46
+# that 11 per game implies. 17.5 per game reproduces the observed spread.
+GAME_SD = 17.5
 FREE_DROP_MARGIN = 3.0       # better of season/last-15 average this close to a streamer: cut for anyone
 DROPPABLE_MARGIN = 5.5       # this close: cut only for an add who is about as good (no downgrade)
 DOWNGRADE_MARGIN = 2.0       # "about as good": add's better average at most this much lower
@@ -470,7 +474,8 @@ def build(client, config, now=None):
         "streamerLevel": round(streamer, 1),
         "players": people,
         "method": ("Per-game model weighted by chance to play; beam search over one add per day; "
-                   "win probability is a normal approximation (11 pts per player-game). Read-only."),
+                   "win chance uses a spread calibrated on past team-weeks (17.5 pts per player-game; "
+                   "a 4-day margin typically misses by about 100). Read-only."),
     }
 
 
