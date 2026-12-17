@@ -63,8 +63,10 @@ class PlanTests(unittest.TestCase):
 class RuleTests(unittest.TestCase):
     def test_win_probability(self):
         self.assertAlmostEqual(win_probability(0, 50), 0.5)
-        self.assertGreater(win_probability(100, 50), 0.8)
-        self.assertLess(win_probability(-100, 50), 0.2)
+        # A 4-day margin is ~32 player-games; calibrated, it misses by about 100 (one sd).
+        self.assertAlmostEqual(win_probability(100, 32), 0.84, places=2)
+        self.assertLess(win_probability(136, 32), 0.93)          # a +136 lead is not a 96% lock
+        self.assertLess(win_probability(-100, 32), 0.2)
         self.assertEqual(win_probability(5, 0), 1.0)
 
     def test_recommended_adds_holds_reserve_when_comfortable(self):
