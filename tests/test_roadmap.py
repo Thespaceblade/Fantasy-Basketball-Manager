@@ -73,6 +73,12 @@ class RuleTests(unittest.TestCase):
         margins = {0: 160, 1: 200}
         self.assertEqual(recommended_adds(margins, 6), 0)     # already safe
 
+    def test_reserve_never_exceeds_days_left_to_use_it(self):
+        margins = {0: 56, 1: 101, 2: 138, 3: 165, 4: 181}
+        self.assertEqual(recommended_adds(margins, 4), 1)                 # no day limit: hold 3
+        self.assertEqual(recommended_adds(margins, 4, days_left=4), 2)    # 4 days left: hold 2
+        self.assertEqual(recommended_adds(margins, 4, days_left=2), 3)    # weekend: reserve 0 -> +165 safe
+
     def test_recommended_adds_goes_all_in_when_behind(self):
         self.assertEqual(recommended_adds({0: -120, 1: -80, 2: -40, 3: -10}, 3), 3)
 

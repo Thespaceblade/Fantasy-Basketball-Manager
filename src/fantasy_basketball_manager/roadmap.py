@@ -59,7 +59,7 @@ def win_probability(margin, player_games):
     return 0.5 * (1 + math.erf(z / math.sqrt(2)))
 
 
-def recommended_adds(margins, remaining):
+def recommended_adds(margins, remaining, days_left=None):
     """How many adds to use, from {adds: projected margin}. Follows the user's playbook:
 
     * already +150 with no moves: use none;
@@ -67,16 +67,21 @@ def recommended_adds(margins, remaining):
     * +100 or better while keeping 3: hold 3, take the fewest adds within 10 of that best;
     * ahead by 50+ while keeping 2: hold 2, same rule;
     * close or behind: use whatever it takes (fewest adds within 5 of the best margin).
+
+    Adds expire at the end of the matchup and only one can be used per day, so a reserve
+    larger than the days left to use it is wasted: with `days_left`, the reserve is capped
+    at days_left - 2 (hold one for injuries until two days remain).
     """
+    cap = 3 if days_left is None else max(0, days_left - 2)
     ks = sorted(k for k in margins if k <= remaining)
     if not ks:
         return 0
     if margins[ks[0]] >= 150:
         return ks[0]
-    safe = [k for k in ks if margins[k] >= 150 and k <= remaining - 3]
+    safe = [k for k in ks if margins[k] >= 150 and k <= remaining - min(3, cap)]
     if safe:
         return safe[0]
-    for reserve, floor in ((3, 100), (2, 50)):
+    for reserve, floor in ((min(3, cap), 100), (min(2, cap), 50)):
         allowed = [k for k in ks if k <= remaining - reserve]
         if allowed and max(margins[k] for k in allowed) >= floor:
             top = max(margins[k] for k in allowed)
@@ -389,7 +394,7 @@ def build(client, config, now=None):
         margins[k] = round(margin, 1)
         table.append({"adds": k, "me": round(so_far_me + pl["points"]), "opponent": round(opp_total),
                       "margin": round(margin), "winProbability": round(win_probability(margin, 2 * starts), 3)})
-    pick = recommended_adds(margins, remaining)
+    pick = recommended_adds(margins, remaining, len(days))
 
     name = lambda i: by_id[i]["fullName"] if i in by_id else str(i)
 
